@@ -307,28 +307,48 @@ EDGE_HOSTS = [
 NODES_URL = os.environ.get("NODES_URL", "https://YOUR_GITHUB_USERNAME.github.io/gate/nodes.txt")
 
 def build_nodes_text(data):
-    """生成纯节点行版本 (无注释): 每行 = 入口地址#名字$sstp://..."""
+    """生成纯节点行版本: 只保留近距离国家住宅节点, 按检测延迟全局排序截断。"""
     countries = data["countries"]
     _entry = os.environ.get("HOSTS_ENTRY", "").strip()
     edge = [e.strip() for e in _entry.split(",") if e.strip()] or EDGE_HOSTS
-    lines = []
-    idx = 0
-    ordered = sorted(countries.items(), key=lambda kv: (-int(kv[1].get("count") or 0), str(kv[1].get("code") or kv[0])))
-    for cname, grp in ordered:
+    allow = {c.strip().upper() for c in os.environ.get("NODE_COUNTRIES", "KR,JP,TW,HK,SG").split(",") if c.strip()}
+    max_latency = float(os.environ.get("NODE_MAX_LATENCY_MS", "4500"))
+    limit = int(os.environ.get("NODE_LIMIT", "24"))
+    pool = []
+    for cname, grp in countries.items():
         code = str(grp.get("code") or "?").upper()
+        if allow and code not in allow:
+            continue
         zh = COUNTRY_ZH.get(code) or (code if code and code != "?" else cname)
-        nodes = sorted(grp["nodes"], key=lambda n: (0 if n.get("residential") == "residential" else 1, n.get("latency_ms") is None, n.get("latency_ms") or 0, n.get("host") or ""))
-        res_nodes = [n for n in nodes if n.get("residential") == "residential"]
-        dc_nodes = [n for n in nodes if n.get("residential") != "residential"]
-        for i, n in enumerate(res_nodes, 1):
-            entry = edge[idx % len(edge)]
-            idx += 1
-            lines.append(f"{entry}#{zh}-住宅-{i:02d}$sstp://vpn:vpn@{n['host']}:{n['port']}")
-        for i, n in enumerate(dc_nodes, 1):
-            entry = edge[idx % len(edge)]
-            idx += 1
-            lines.append(f"{entry}#{zh}-机房-{i:02d}$sstp://vpn:vpn@{n['host']}:{n['port']}")
-    return "\n".join(lines) + "\n"
+        for n in grp["nodes"]:
+            if n.get("residential") != "residential":
+                continue
+            lat = n.get("latency_ms")
+            if lat is None or lat > max_latency:
+                continue
+            pool.append((lat, zh, n))
+    # 节点太少时放宽延迟上限, 避免订阅为空
+    if len(pool) < 8:
+        pool = []
+        for cname, grp in countries.items():
+            code = str(grp.get("code") or "?").upper()
+            if allow and code not in allow:
+                continue
+            zh = COUNTRY_ZH.get(code) or (code if code and code != "?" else cname)
+            for n in grp["nodes"]:
+                if n.get("residential") != "residential":
+                    continue
+                pool.append((n.get("latency_ms") or 999999, zh, n))
+    pool.sort(key=lambda x: (x[0], x[2].get("host") or ""))
+    if limit > 0:
+        pool = pool[:limit]
+    lines = []
+    counters = {}
+    for idx, (lat, zh, n) in enumerate(pool):
+        counters[zh] = counters.get(zh, 0) + 1
+        entry = edge[idx % len(edge)]
+        lines.append(f"{entry}#{zh}-住宅-{counters[zh]:02d}$sstp://vpn:vpn@{n['host']}:{n['port']}")
+    return "\n".join(lines) + ("\n" if lines else "")
 
 def write_outputs(data):
     os.makedirs(PUBLIC_DIR, exist_ok=True)
