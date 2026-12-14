@@ -2,7 +2,7 @@ name: VPN Gate Node Check
 
 on:
   schedule:
-    - cron: "0 */2 * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -35,9 +35,12 @@ jobs:
         env:
           # 已部署的检测 Worker (不要改动: 检测统一走这里)
           CHECK_WORKER: ${{ secrets.DOMAIN }}
-          CHECK_CONCURRENCY: "20"
-          CHECK_TIMEOUT: "25"
-          MAX_CHECK_NODES: "150"
+          CHECK_CONCURRENCY: "32"
+          CHECK_TIMEOUT: "15"
+          MAX_CHECK_NODES: "300"
+          NODE_COUNTRIES: "KR,JP,TW,HK,SG"
+          NODE_MAX_LATENCY_MS: "4500"
+          NODE_LIMIT: "24"
 
       - name: Ensure GitHub Pages is enabled (one-time auto setup)
         run: |
